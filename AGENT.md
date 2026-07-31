@@ -8,7 +8,7 @@ Create a local demo with:
 - One Keycloak container running in Podman
 - Two simple REST microservices:
   - auth-service: issues tokens from Keycloak and validates them
-  - resource-service: validates bearer tokens and returns protected data
+  - resource-service: validates bearer tokens and enforces protected actions (e.g., POST /add-user)
 - A Podman Compose setup so everything starts with one command
 
 
@@ -165,29 +165,27 @@ Create a realm file at `keycloak/realm.json` that imports on startup.
 
 ## Service implementation requirements
 
-### auth-service
+### auth-service 
 
-Implement these endpoints:
+Implement these endpoints for token lifecycle management (Client Credentials Flow):
 
 - `POST /token`
-  - Accept JSON body: `{ "username": "alice", "password": "Alice123!" }`
-  - Exchange credentials with Keycloak's token endpoint:
-    `http://localhost:8080/realms/iam-demo/protocol/openid-connect/token`
-  - Return the access token and refresh token from Keycloak
+ - Accepts JSON body:`{ "username": "alice", "password": "Alice123!" }` 
+ - Exchanges credentials with Keycloak's token endpoint: `http://localhost:8080/realms/iam-demo/protocol/openid-connect/token`
+ - Returns both the access token and refresh token from Keycloak.
 
 - `GET /validate`
-  - Read `Authorization: Bearer <token>`
-  - Validate the token using Keycloak JWKS or introspection
-  - Return `{ valid: true, user: ..., roles: [...] }`
+ - Reads `Authorization: Bearer <token>` header provided by the client.
+ - Validates the token using Keycloak JWKS or introspection to confirm its validity and claims.
+ - Returns a payload detailing validity:`{ valid: true, user: "...", roles: [...] }`
 
 ### resource-service
 
-Implement these endpoints:
+Implement these endpoints for protected actions that require token validation:
 
-- `GET /resource`
-  - Read `Authorization: Bearer <token>`
-  - Validate the token
-  - Return protected payload with the user and role information
+- `POST /add-user (as per Mermaid diagram)`
+  - Accepts the Bearer token via header.
+  - The endpoint logic must replicate three steps shown in the diagram overline: Read Token -> Validate Token Using JWKS -> Execute Business Logic and return a protected payload confirming the action took place.
 
 ## Example implementation notes
 
@@ -206,10 +204,9 @@ Suggested dependencies in `pom.xml`:
 
 ### resource-service structure
 
-Create a Spring Boot service with:
-- `GET /resource` protected by Spring Security
-- token validation using the Spring Boot OAuth2 resource server configuration
-- a demo payload including username and roles
+Must implement a protected POST endpoint for critical operations, e.g., 
+- `POST /add-user` protected by Spring Security
+- Token validation must use robust methods like the Spring Boot OAuth2 resource server configuration to verify authorization before proceeding. The payload should confirm the action was successfully executed.
 
 ### Example Spring Boot application properties
 
@@ -269,10 +266,11 @@ curl http://localhost:3001/validate \
   -H 'Authorization: Bearer <access_token>'
 ```
 
-### 4. Access protected resource
+### 4. Call the protected action (POST /add-user)
 
 ```bash
-curl http://localhost:3002/resource \
+curl -X POST http://localhost:3002/add-user \
+  -H 'Content-Type: application/json' \
   -H 'Authorization: Bearer <access_token>'
 ```
 
